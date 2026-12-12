@@ -21,6 +21,9 @@ type location struct {
 	uploadConcurrency int
 	client            *azblob.Client
 	preSigner         RequestPreSigner
+	// containerSAS: the location holds one container's SAS, so containers are opened directly
+	// rather than found by listing the account's.
+	containerSAS bool
 }
 
 func (l *location) Close() error {
@@ -119,6 +122,16 @@ func (l *location) Container(id string) (stow.Container, error) {
 
 // ContainerContext is Container with a context.
 func (l *location) ContainerContext(ctx context.Context, id string) (stow.Container, error) {
+	if l.containerSAS {
+		return &container{
+			id:                id,
+			properties:        &BlobProps{},
+			client:            l.client.ServiceClient().NewContainerClient(id),
+			preSigner:         l.preSigner,
+			uploadConcurrency: l.uploadConcurrency,
+		}, nil
+	}
+
 	cursor := stow.CursorStart
 	for {
 		containers, crsr, err := l.ContainersContext(ctx, id[:3], cursor, 100)
