@@ -44,18 +44,20 @@ func (l *Location) CreateContainerContext(ctx context.Context, containerName str
 	if err := bucket.Create(ctx, projId, nil); err != nil {
 		if e, ok := err.(*googleapi.Error); ok && e.Code == 409 {
 			return &Container{
-				name:   containerName,
-				client: l.client,
-				ctx:    l.ctx,
+				name:           containerName,
+				client:         l.client,
+				ctx:            l.ctx,
+				serviceAccount: l.serviceAccount(),
 			}, nil
 		}
 		return nil, err
 	}
 
 	return &Container{
-		name:   containerName,
-		client: l.client,
-		ctx:    l.ctx,
+		name:           containerName,
+		client:         l.client,
+		ctx:            l.ctx,
+		serviceAccount: l.serviceAccount(),
 	}, nil
 }
 
@@ -82,9 +84,10 @@ func (l *Location) ContainersContext(ctx context.Context, prefix string, cursor 
 	var containers []stow.Container
 	for _, container := range results {
 		containers = append(containers, &Container{
-			name:   container.Name,
-			client: l.client,
-			ctx:    l.ctx,
+			name:           container.Name,
+			client:         l.client,
+			ctx:            l.ctx,
+			serviceAccount: l.serviceAccount(),
 		})
 	}
 
@@ -108,9 +111,10 @@ func (l *Location) ContainerContext(ctx context.Context, id string) (stow.Contai
 	}
 
 	c := &Container{
-		name:   attrs.Name,
-		client: l.client,
-		ctx:    l.ctx,
+		name:           attrs.Name,
+		client:         l.client,
+		ctx:            l.ctx,
+		serviceAccount: l.serviceAccount(),
 	}
 
 	return c, nil
@@ -180,4 +184,10 @@ func notFound(ctx context.Context) error {
 		return err
 	}
 	return stow.ErrNotFound
+}
+
+// serviceAccount is the service account an access-token location signs URLs as, if configured.
+func (l *Location) serviceAccount() string {
+	sa, _ := l.config.Config(ConfigServiceAccount)
+	return sa
 }
