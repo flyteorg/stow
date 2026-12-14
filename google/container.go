@@ -2,6 +2,7 @@ package google
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -33,6 +34,8 @@ type Container struct {
 
 	// serviceAccount signs presigned URLs when the location has no key (ConfigServiceAccount).
 	serviceAccount string
+	// tokenOnly: the location was built from an access token, so it has no key to sign with.
+	tokenOnly bool
 }
 
 // ID returns a string value which represents the name of the container.
@@ -79,6 +82,8 @@ func (c *Container) PreSignRequest(_ context.Context, clientMethod stow.ClientMe
 	// signs through the IAM Credentials API, with the same token.
 	if c.serviceAccount != "" {
 		opts.GoogleAccessID = c.serviceAccount
+	} else if c.tokenOnly {
+		return stow.PresignResponse{}, errors.New("a location built from an access token presigns only with service_account set")
 	}
 
 	url, error := c.Bucket().SignedURL(id, opts)

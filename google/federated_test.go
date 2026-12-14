@@ -1,6 +1,7 @@
 package google
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -20,4 +21,12 @@ func TestAccessTokenLocationSignsAsItsServiceAccount(t *testing.T) {
 	loc, err := stow.Dial(Kind, stow.ConfigMap{ConfigAccessToken: "ya29.x", ConfigServiceAccount: "sa@p.iam.gserviceaccount.com"})
 	require.NoError(t, err)
 	require.Equal(t, "sa@p.iam.gserviceaccount.com", loc.(*Location).serviceAccount())
+}
+
+func TestAccessTokenLocationWithoutServiceAccountRefusesToPresign(t *testing.T) {
+	loc, err := stow.Dial(Kind, stow.ConfigMap{ConfigAccessToken: "ya29.x"})
+	require.NoError(t, err)
+	c := &Container{name: "b", client: loc.(*Location).client, tokenOnly: loc.(*Location).tokenOnly()}
+	_, err = c.PreSignRequest(context.Background(), stow.ClientMethodGet, "k", stow.PresignRequestParams{})
+	require.ErrorContains(t, err, "service_account")
 }

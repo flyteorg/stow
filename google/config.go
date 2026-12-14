@@ -32,7 +32,9 @@ const (
 	// ConfigAccessTokenExpiry is when ConfigAccessToken expires (RFC 3339), optional.
 	ConfigAccessTokenExpiry = "access_token_expiry"
 	// ConfigServiceAccount is the email of the service account ConfigAccessToken acts as. Signed
-	// URLs are signed by it through the IAM Credentials API (signBlob), which needs it to hold
+	// URLs are signed by it through the IAM Credentials API (signBlob), with the same token: the
+	// token needs a scope that allows that call (cloud-platform or iam; a devstorage-only token,
+	// or one narrowed by a Credential Access Boundary, cannot), and the account needs
 	// iam.serviceAccounts.signBlob on itself. Without it, a token-based location cannot presign.
 	ConfigServiceAccount = "service_account"
 )

@@ -105,9 +105,14 @@ func init() {
 			return nil, err
 		}
 
-		// A container SAS cannot list the account's containers: it opens its container directly.
+		// A container SAS cannot list the account's containers, and a token may be allowed only one
+		// container: both open containers directly instead of finding them by listing.
 		if sasQuery, ok := config.Config(ConfigSAS); ok && sasQuery != "" {
-			l.containerSAS = true
+			l.sasQuery = strings.TrimPrefix(sasQuery, "?")
+			return l, nil
+		}
+		if token, ok := config.Config(ConfigToken); ok && token != "" {
+			l.directContainers = true
 			return l, nil
 		}
 
@@ -173,7 +178,11 @@ func newSASClient(sasQuery, serviceUrl string, options *azblob.ClientOptions) (*
 		return nil, nil, fmt.Errorf("parse SAS: %w", err)
 	}
 
-	client, err := azblob.NewClientWithNoCredential(serviceUrl+"/?"+sasQuery, options)
+	// A failed request's *url.Error names the full URL, SAS included: strip it before the error
+	// leaves the transport, since callers log errors.
+	opts := *options
+	opts.Transport = redactingTransport{next: options.Transport}
+	client, err := azblob.NewClientWithNoCredential(serviceUrl+"/?"+sasQuery, &opts)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -182,6 +191,29 @@ func newSASClient(sasQuery, serviceUrl string, options *azblob.ClientOptions) (*
 	return client, func(context.Context, sas.BlobSignatureValues) (sas.QueryParameters, error) {
 		return qp, nil
 	}, nil
+}
+
+// redactingTransport sends requests through next and removes the query (a SAS) from the URL of a
+// *url.Error it returns.
+type redactingTransport struct {
+	next policy.Transporter
+}
+
+func (t redactingTransport) Do(req *http.Request) (*http.Response, error) {
+	resp, err := t.next.Do(req)
+	var urlErr *url.Error
+	if err != nil && errors.As(err, &urlErr) {
+		redacted := *urlErr
+		if u, perr := url.Parse(urlErr.URL); perr == nil {
+			u.RawQuery, u.ForceQuery = "", false
+			redacted.URL = u.String()
+		} else {
+			redacted.URL = "<redacted>"
+		}
+		return resp, &redacted
+	}
+
+	return resp, err
 }
 
 // newTokenClient creates client objects for an Entra token used as given.
