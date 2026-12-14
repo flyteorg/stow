@@ -30,6 +30,9 @@ type Container struct {
 
 	// ctx is used on google storage API calls
 	ctx context.Context
+
+	// serviceAccount signs presigned URLs when the location has no key (ConfigServiceAccount).
+	serviceAccount string
 }
 
 // ID returns a string value which represents the name of the container.
@@ -65,13 +68,20 @@ func (c *Container) PreSignRequest(_ context.Context, clientMethod stow.ClientMe
 		}
 	}
 
-	url, error := c.Bucket().SignedURL(id, &storage.SignedURLOptions{
+	opts := &storage.SignedURLOptions{
 		Method:  params.HttpMethod,
 		Expires: time.Now().Add(params.ExpiresIn),
 		MD5:     params.ContentMD5,
 		Headers: headers,
 		Scheme:  storage.SigningSchemeV4,
-	})
+	}
+	// A location built from an access token has no key to sign with: the service account it acts as
+	// signs through the IAM Credentials API, with the same token.
+	if c.serviceAccount != "" {
+		opts.GoogleAccessID = c.serviceAccount
+	}
+
+	url, error := c.Bucket().SignedURL(id, opts)
 
 	return stow.PresignResponse{Url: url, RequiredRequestHeaders: requestHeaders}, error
 }

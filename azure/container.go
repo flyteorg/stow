@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -76,7 +77,15 @@ func (c *container) PreSignRequest(ctx context.Context, method stow.ClientMethod
 	// Create the SAS URL for the resource you wish to access, and append the SAS query parameters.
 	qp := sasQueryParams.Encode()
 
-	return stow.PresignResponse{Url: fmt.Sprintf("%s/%s?%s", c.client.URL(), blobName, qp), RequiredRequestHeaders: requestHeaders}, nil
+	// The container's URL carries the location's SAS when it was built from one: the blob's URL is
+	// the container's path, and the query is the presigned one alone.
+	containerURL, err := url.Parse(c.client.URL())
+	if err != nil {
+		return stow.PresignResponse{}, err
+	}
+	containerURL.RawQuery = ""
+
+	return stow.PresignResponse{Url: fmt.Sprintf("%s/%s?%s", containerURL.String(), blobName, qp), RequiredRequestHeaders: requestHeaders}, nil
 }
 
 func (c *container) Item(id string) (stow.Item, error) {
