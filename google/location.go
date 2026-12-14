@@ -48,6 +48,7 @@ func (l *Location) CreateContainerContext(ctx context.Context, containerName str
 				client:         l.client,
 				ctx:            l.ctx,
 				serviceAccount: l.serviceAccount(),
+				tokenOnly:      l.tokenOnly(),
 			}, nil
 		}
 		return nil, err
@@ -58,6 +59,7 @@ func (l *Location) CreateContainerContext(ctx context.Context, containerName str
 		client:         l.client,
 		ctx:            l.ctx,
 		serviceAccount: l.serviceAccount(),
+		tokenOnly:      l.tokenOnly(),
 	}, nil
 }
 
@@ -88,6 +90,7 @@ func (l *Location) ContainersContext(ctx context.Context, prefix string, cursor 
 			client:         l.client,
 			ctx:            l.ctx,
 			serviceAccount: l.serviceAccount(),
+			tokenOnly:      l.tokenOnly(),
 		})
 	}
 
@@ -115,6 +118,7 @@ func (l *Location) ContainerContext(ctx context.Context, id string) (stow.Contai
 		client:         l.client,
 		ctx:            l.ctx,
 		serviceAccount: l.serviceAccount(),
+		tokenOnly:      l.tokenOnly(),
 	}
 
 	return c, nil
@@ -190,4 +194,10 @@ func notFound(ctx context.Context) error {
 func (l *Location) serviceAccount() string {
 	sa, _ := l.config.Config(ConfigServiceAccount)
 	return sa
+}
+
+// tokenOnly is whether the location was built from an access token rather than a key.
+func (l *Location) tokenOnly() bool {
+	token, _ := l.config.Config(ConfigAccessToken)
+	return token != ""
 }

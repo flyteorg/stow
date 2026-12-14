@@ -40,6 +40,8 @@ func (i *item) Name() string {
 func (i *item) URL() *url.URL {
 	url, _ := url.Parse(i.client.URL())
 	url.Scheme = "azure"
+	// A client built from a SAS carries it in its URL; an item's URL is shared and logged.
+	url.RawQuery, url.ForceQuery = "", false
 	return url
 }
 

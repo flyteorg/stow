@@ -20,10 +20,12 @@ import (
 var timeFormat = "Mon, 2 Jan 2006 15:04:05 MST"
 
 type container struct {
-	id                string
-	properties        *BlobProps
-	client            *azcontainer.Client
-	preSigner         RequestPreSigner
+	id         string
+	properties *BlobProps
+	client     *azcontainer.Client
+	preSigner  RequestPreSigner
+	// sasQuery is the location's container SAS, presigned URLs carry it as given.
+	sasQuery          string
 	uploadConcurrency int
 }
 
@@ -61,6 +63,28 @@ func (c *container) PreSignRequest(ctx context.Context, method stow.ClientMethod
 		}
 	}
 
+	// The container URL carries the location's SAS when it was built from one: the blob's URL is the
+	// container's path and the (escaped) blob name, and the query is the presigned one alone. Keys
+	// may hold %, ? or #, which must stay in the name: a container SAS authorizes any blob, so an
+	// unescaped name would read or write another one.
+	blobURL, err := url.Parse(c.client.URL())
+	if err != nil {
+		return stow.PresignResponse{}, err
+	}
+	blobURL.RawQuery, blobURL.ForceQuery = "", false
+	// As azblob's NewBlobClient names a blob: the whole name escaped, not cleaned (path.Join would
+	// resolve ".." and "//" into another blob's name).
+	containerPath := strings.TrimSuffix(blobURL.EscapedPath(), "/")
+	blobURL.Path = strings.TrimSuffix(blobURL.Path, "/") + "/" + blobName
+	blobURL.RawPath = containerPath + "/" + url.PathEscape(blobName)
+
+	// A location's own SAS is presigned as given: re-encoding it can change it (fractional seconds,
+	// UTC offsets) from what the service signed.
+	if c.sasQuery != "" {
+		blobURL.RawQuery = c.sasQuery
+		return stow.PresignResponse{Url: blobURL.String(), RequiredRequestHeaders: requestHeaders}, nil
+	}
+
 	sasQueryParams, err := c.preSigner(ctx, sas.BlobSignatureValues{
 		Protocol:      sas.ProtocolHTTPS,
 		StartTime:     time.Now().UTC().Add(-1 * clockSkewBuffer),
@@ -74,18 +98,8 @@ func (c *container) PreSignRequest(ctx context.Context, method stow.ClientMethod
 		return stow.PresignResponse{}, err
 	}
 
-	// Create the SAS URL for the resource you wish to access, and append the SAS query parameters.
-	qp := sasQueryParams.Encode()
-
-	// The container's URL carries the location's SAS when it was built from one: the blob's URL is
-	// the container's path, and the query is the presigned one alone.
-	containerURL, err := url.Parse(c.client.URL())
-	if err != nil {
-		return stow.PresignResponse{}, err
-	}
-	containerURL.RawQuery = ""
-
-	return stow.PresignResponse{Url: fmt.Sprintf("%s/%s?%s", containerURL.String(), blobName, qp), RequiredRequestHeaders: requestHeaders}, nil
+	blobURL.RawQuery = sasQueryParams.Encode()
+	return stow.PresignResponse{Url: blobURL.String(), RequiredRequestHeaders: requestHeaders}, nil
 }
 
 func (c *container) Item(id string) (stow.Item, error) {

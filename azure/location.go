@@ -10,6 +10,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
 	azcontainer "github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
 	"github.com/flyteorg/stow"
 )
@@ -21,9 +22,12 @@ type location struct {
 	uploadConcurrency int
 	client            *azblob.Client
 	preSigner         RequestPreSigner
-	// containerSAS: the location holds one container's SAS, so containers are opened directly
-	// rather than found by listing the account's.
-	containerSAS bool
+	// sasQuery is the location's container SAS, as given: containers are opened directly rather
+	// than found by listing the account's, and presigned URLs carry it unchanged.
+	sasQuery string
+	// directContainers: containers are looked up by their own properties rather than by listing
+	// the account's (an Entra token that may be allowed only some containers).
+	directContainers bool
 }
 
 func (l *location) Close() error {
@@ -122,12 +126,32 @@ func (l *location) Container(id string) (stow.Container, error) {
 
 // ContainerContext is Container with a context.
 func (l *location) ContainerContext(ctx context.Context, id string) (stow.Container, error) {
-	if l.containerSAS {
+	if l.sasQuery != "" || l.directContainers {
+		client := l.client.ServiceClient().NewContainerClient(id)
+		props := &BlobProps{}
+		// A container SAS cannot read its container's properties; a token can.
+		if l.directContainers {
+			resp, err := client.GetProperties(ctx, nil)
+			if err != nil {
+				if bloberror.HasCode(err, bloberror.ContainerNotFound) {
+					return nil, stow.ErrNotFound
+				}
+				return nil, err
+			}
+			if resp.ETag != nil {
+				props.ETag = *resp.ETag
+			}
+			if resp.LastModified != nil {
+				props.LastModified = *resp.LastModified
+			}
+		}
+
 		return &container{
 			id:                id,
-			properties:        &BlobProps{},
-			client:            l.client.ServiceClient().NewContainerClient(id),
+			properties:        props,
+			client:            client,
 			preSigner:         l.preSigner,
+			sasQuery:          l.sasQuery,
 			uploadConcurrency: l.uploadConcurrency,
 		}, nil
 	}
